@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>건강한 이민준 다리</title>
+    <style>
+        body, html {
+            margin: 0; padding: 0;
+            width: 100%; height: 100%;
+            font-family: 'Malgun Gothic', sans-serif;
+            display: flex;
+            overflow: hidden;
+        }
+        .sidebar {
+            flex: 1;
+            background-color: #72c776;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            font-size: 3.5rem;
+            font-weight: bold;
+            text-align: center;
+            line-height: 1.4;
+            transition: background-color 0.15s ease;
+        }
+        .emoji { font-size: 5rem; margin-bottom: 20px; }
+        .main-content {
+            width: 40%;
+            height: 100%;
+            background-color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        h1 { font-size: 2rem; margin-bottom: 15px; color: #000; }
+        #start-btn {
+            background-color: #111;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            margin-bottom: 20px;
+        }
+        #webcam-container { margin-bottom: 15px; border-radius: 10px; overflow: hidden; }
+        .progress-container { width: 85%; margin: 8px 0; }
+        .label-text {
+            display: flex;
+            justify-content: space-between;
+            font-size: 1rem;
+            font-weight: bold;
+            margin-bottom: 4px;
+            color: #333;
+        }
+        .progress-bar {
+            width: 100%;
+            background-color: #e0e0e0;
+            border-radius: 10px;
+            height: 22px;
+            overflow: hidden;
+        }
+        .progress-fill { height: 100%; width: 0%; transition: width 0.1s ease; }
+        #bar-crossed    { background-color: #ff4d4d; }
+        #bar-notcrossed { background-color: #72c776; }
+        #bar-none       { background-color: #a0a0a0; }
+
+        #status-label {
+            margin-top: 12px;
+            font-size: 1rem;
+            font-weight: bold;
+            color: #555;
+            padding: 8px 16px;
+            background: #f5f5f5;
+            border-radius: 8px;
+        }
+
+        /* 3초 카운트다운 원형 타이머 */
+        #timer-ring {
+            margin-top: 10px;
+            width: 50px;
+            height: 50px;
+            display: none;
+        }
+        #timer-ring circle {
+            fill: none;
+            stroke: #e0e0e0;
+            stroke-width: 5;
+        }
+        #timer-ring .progress-ring {
+            stroke: #72c776;
+            stroke-width: 5;
+            stroke-dasharray: 126;
+            stroke-dashoffset: 0;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+            transition: stroke-dashoffset 0.1s linear, stroke 0.1s;
+        }
+
+        .danger-blink .sidebar { animation: red-flash 0.4s infinite alternate; }
+        .danger-blink .main-content { animation: red-flash-light 0.4s infinite alternate; }
+        @keyframes red-flash {
+            0%   { background-color: #ff3333; }
+            100% { background-color: #990000; }
+        }
+        @keyframes red-flash-light {
+            0%   { background-color: #ffe6e6; }
+            100% { background-color: #ffcccc; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="sidebar" id="left-sidebar">
+    <div class="emoji" id="left-emoji">😊</div>
+    <div id="left-text">Good<br>Posture!</div>
+</div>
+
+<div class="main-content" id="center-content">
+    <h1>건강한 이민준 다리</h1>
+    <button type="button" id="start-btn" onclick="init()">시작하기</button>
+    <div id="webcam-container"></div>
+
+    <div class="progress-container">
+        <div class="label-text"><span>legs crossed ❌</span><span id="pct-crossed">0%</span></div>
+        <div class="progress-bar"><div class="progress-fill" id="bar-crossed"></div></div>
+    </div>
+    <div class="progress-container">
+        <div class="label-text"><span>legs not crossed ✅</span><span id="pct-notcrossed">0%</span></div>
+        <div class="progress-bar"><div class="progress-fill" id="bar-notcrossed"></div></div>
+    </div>
+    <div class="progress-container">
+        <div class="label-text"><span>none</span><span id="pct-none">0%</span></div>
+        <div class="progress-bar"><div class="progress-fill" id="bar-none"></div></div>
+    </div>
+
+    <div id="status-label">⏳ 시작하기를 눌러주세요</div>
+
+    <!-- 3초 카운트다운 링 -->
+    <svg id="timer-ring" viewBox="0 0 50 50">
+        <circle cx="25" cy="25" r="20"/>
+        <circle class="progress-ring" id="ring-progress" cx="25" cy="25" r="20"/>
+    </svg>
+</div>
+
+<div class="sidebar" id="right-sidebar">
+    <div class="emoji" id="right-emoji">😊</div>
+    <div id="right-text">Good<br>Posture!</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+<script>
+    const MODEL_URL = "https://teachablemachine.withgoogle.com/models/yeyekcBmu/";
+    let model, webcam, maxPredictions;
+
+    const WINDOW_MS = 3000; // 3초 판단 주기
+
+    // 3초 동안 각 클래스의 확률 합산
+    let accumCrossed    = 0;
+    let accumNotCrossed = 0;
+    let accumNone       = 0;
+    let frameCount      = 0;
+    let windowStart     = 0;
+
+    function speak(text) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'ko-KR';
+        window.speechSynthesis.speak(u);
+    }
+
+    async function init() {
+        document.getElementById("start-btn").style.display = "none";
+        document.getElementById("status-label").innerText = "📦 모델 로딩 중...";
+
+        model = await tmImage.load(MODEL_URL + "model.json", MODEL_URL + "metadata.json");
+        maxPredictions = model.getTotalClasses();
+
+        webcam = new tmImage.Webcam(200, 200, true);
+        await webcam.setup();
+        await webcam.play();
+        document.getElementById("webcam-container").appendChild(webcam.canvas);
+        document.getElementById("timer-ring").style.display = "block";
+        document.getElementById("status-label").innerText = "🎥 3초 동안 감지 중...";
+
+        windowStart = Date.now();
+        window.requestAnimationFrame(loop);
+    }
+
+    async function loop() {
+        webcam.update();
+        await predict();
+        window.requestAnimationFrame(loop);
+    }
+
+    async function predict() {
+        const prediction = await model.predict(webcam.canvas);
+
+        let crossedProb = 0, notCrossedProb = 0, noneProb = 0;
+
+        for (let i = 0; i < maxPredictions; i++) {
+            const name = prediction[i].className.trim();
+            const prob = prediction[i].probability;
+
+            if      (name === "legs crossed")     crossedProb    = prob;
+            else if (name === "legs not crossed") notCrossedProb = prob;
+            else if (name === "none")             noneProb       = prob;
+        }
+
+        // 게이지: 실시간 표시
+        document.getElementById("pct-crossed").innerText      = Math.round(crossedProb * 100) + "%";
+        document.getElementById("bar-crossed").style.width    = (crossedProb * 100) + "%";
+        document.getElementById("pct-notcrossed").innerText   = Math.round(notCrossedProb * 100) + "%";
+        document.getElementById("bar-notcrossed").style.width = (notCrossedProb * 100) + "%";
+        document.getElementById("pct-none").innerText         = Math.round(noneProb * 100) + "%";
+        document.getElementById("bar-none").style.width       = (noneProb * 100) + "%";
+
+        // 3초 윈도우에 누적
+        accumCrossed    += crossedProb;
+        accumNotCrossed += notCrossedProb;
+        accumNone       += noneProb;
+        frameCount++;
+
+        // 타이머 링 업데이트
+        const elapsed  = Date.now() - windowStart;
+        const ratio    = Math.min(elapsed / WINDOW_MS, 1);
+        const circumference = 126;
+        const offset   = circumference * (1 - ratio);
+        const ring     = document.getElementById("ring-progress");
+        ring.style.strokeDashoffset = offset;
+        // 색상: 0~1초 초록, 1~2초 노랑, 2~3초 빨강
+        ring.style.stroke = ratio < 0.33 ? "#72c776" : ratio < 0.66 ? "#f0c040" : "#ff4d4d";
+
+        // ✅ 3초 경과 → 판단
+        if (elapsed >= WINDOW_MS) {
+            const avgCrossed    = accumCrossed    / frameCount;
+            const avgNotCrossed = accumNotCrossed / frameCount;
+            const avgNone       = accumNone       / frameCount;
+
+            // 가장 높은 평균 확률 클래스 선택
+            let verdict = "none";
+            if (avgCrossed > avgNotCrossed && avgCrossed > avgNone) {
+                verdict = "legs crossed";
+            } else if (avgNotCrossed > avgCrossed && avgNotCrossed > avgNone) {
+                verdict = "legs not crossed";
+            }
+
+            applyVerdict(verdict, avgCrossed, avgNotCrossed, avgNone);
+
+            // 누적값 초기화
+            accumCrossed = 0; accumNotCrossed = 0; accumNone = 0;
+            frameCount   = 0;
+            windowStart  = Date.now();
+        }
+    }
+
+    function applyVerdict(verdict, c, nc, n) {
+        const body       = document.body;
+        const leftText   = document.getElementById("left-text");
+        const rightText  = document.getElementById("right-text");
+        const leftEmoji  = document.getElementById("left-emoji");
+        const rightEmoji = document.getElementById("right-emoji");
+        const status     = document.getElementById("status-label");
+
+        const pctC  = Math.round(c  * 100);
+        const pctNC = Math.round(nc * 100);
+        const pctN  = Math.round(n  * 100);
+
+        if (verdict === "legs crossed") {
+            body.classList.add("danger-blink");
+            leftText.innerHTML   = "척추 수술<br>최대 5000만원!";
+            rightText.innerHTML  = "척추 수술<br>최대 5000만원!";
+            leftEmoji.innerText  = "😱";
+            rightEmoji.innerText = "😱";
+            status.innerText     = `❌ 다리 꼬기 (3초 평균: crossed ${pctC}% / not ${pctNC}% / none ${pctN}%)`;
+            speak("척추 수술 최대 5000만원! 다리를 펴세요.");
+
+        } else if (verdict === "legs not crossed") {
+            body.classList.remove("danger-blink");
+            document.getElementById("left-sidebar").style.backgroundColor   = "#72c776";
+            document.getElementById("right-sidebar").style.backgroundColor  = "#72c776";
+            document.getElementById("center-content").style.backgroundColor = "white";
+            leftText.innerHTML   = "아주 좋은<br>자세예요!";
+            rightText.innerHTML  = "아주 좋은<br>자세예요!";
+            leftEmoji.innerText  = "😊";
+            rightEmoji.innerText = "😊";
+            status.innerText     = `✅ 바른 자세 (3초 평균: not ${pctNC}% / crossed ${pctC}% / none ${pctN}%)`;
+
+        } else {
+            body.classList.remove("danger-blink");
+            status.innerText = `👀 다리가 안 보여요 (3초 평균: none ${pctN}%)`;
+        }
+    }
+</script>
+</body>
+</html>
